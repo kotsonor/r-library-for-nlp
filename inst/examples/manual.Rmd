@@ -1,0 +1,41 @@
+---
+title: "Manual"
+author: "Dawid Kubkowski"
+date: "2025-02-04"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+# Metrics
+
+- **compute_accuracy(y_pred, y_true)**
+
+- **get_confusion_matrix(y_pred, y_true)**
+
+- **compute_recall(y_pred, y_true)**
+
+- **compute_precision(y_pred, y_true)**
+
+- **compute_f1_score(y_pred, y_true)**
+
+- **convert_probabilities(y_pred, threshold = 0.5)**
+
+
+
+# Preprocessing
+
+- **create_corpus(text_data)**
+
+- **create_document_term_matrix(data_corpus, words, pattern_words = character(0))**
+
+- **find_words(data_corpus, frequency)**
+
+- **add_words(words, add = character(0))**
+
+- **delete_words(words, delete = character(0))**
+
+

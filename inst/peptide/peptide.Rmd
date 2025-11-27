@@ -1,0 +1,202 @@
+---
+title: "Peptide assessment"
+author: "Dawid Kubkowski"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+library(readxl)
+library(peptideAssessment)
+devtools::load_all() # sometimes convenient, ignore it
+```
+
+
+
+
+# Data
+We operate on AbstractText
+```{r, data-read}
+article_data = read_xlsx("../extdata/potential_tools.xlsx")
+head(article_data)
+
+data = article_data |>   
+  mutate(y = ifelse(Tool == TRUE, 1, 0)) |>
+  select(c(ArticleTitle, AbstractText, y))
+
+```
+
+
+
+```{r, distribution}
+
+# Create a frequency table
+tab <- table(data$y)
+
+bp <- barplot(tab, 
+              main = "Distribution of y Variable", 
+              xlab = "Categories", 
+              ylab = "Frequency", 
+              col = c("#E41A1C", "#4DAF4A"), 
+              ylim = c(0, nrow(data) + 50))
+
+
+text(bp, tab, labels = tab, pos = 3, col = "black")
+
+
+```
+
+## Words that appear more than 50 times.
+```{r, corpus}
+crp = create_corpus(data$AbstractText)
+words = find_words(crp, 50)
+words
+```
+
+
+
+# Models
+```{r}
+split = train_test_split(data, data$y, train_size = 0.7, stratify = data$y, random_state = 2)
+x_train = split$x_train; x_test = split$x_test
+y_train = split$y_train; y_test = split$y_test
+
+min_frequency = 7
+
+corpus_train <- create_corpus(x_train[['AbstractText']])
+corpus_test <- create_corpus(x_test[['AbstractText']])
+
+
+words_train  <- find_words(corpus_train, min_frequency)
+
+# 
+# dtm_train <- create_document_term_matrix(corpus_train, words_train, pattern_words = character(0))
+# dtm_test  <- create_document_term_matrix(corpus_test, words_train, pattern_words = character(0))
+
+
+
+dtm_train <- create_document_term_matrix(corpus_train, words_train, pattern_words = c("github", "www", "http"))
+dtm_test  <- create_document_term_matrix(corpus_test, words_train, pattern_words = c("github", "www", "http"))
+
+```
+
+
+## Decent parameters 
+`nodesize = 1`, `ntree = 100`, `class = 0.1`, `mtry =`$\sqrt{p}$, `threshold = 0.3`, `min_freq = 7`
+```{r}
+
+nodesize = 1
+ntree = 100
+class = 0.1
+mtry = round(sqrt(nrow(dtm_train)))
+threshold = 0.3
+
+params <- list(
+  ntree    = ntree,
+  nodesize = nodesize,
+  mtry     = mtry,
+  classwt  = c(1/class, 1/(1 - class))
+)
+
+set.seed(2)
+model_rf <- fit(
+  x = dtm_train,
+  y = y_train,
+  model_type = "rf",
+  params = params)
+
+y_train_pred = convert_probabilities(
+  predict(model_rf, newdata = as.matrix(dtm_train), type = "prob")[,2], threshold = threshold)
+  
+y_test_pred = convert_probabilities(
+  predict(model_rf, newdata = as.matrix(dtm_test), type = "prob")[,2], threshold = threshold)
+  
+
+train_score = compute_f1_score(y_train_pred, as.numeric(y_train)) |> round(digits = 2)
+test_score = compute_f1_score(y_test_pred, as.numeric(y_test)) |> round(digits = 2)
+
+print(get_confusion_matrix(y_test_pred, y_test))
+print(paste0("F1 Score ","train: ",train_score, ", ", "test: ", test_score))
+```
+
+
+## CV
+
+
+```{r}
+
+cv = cross_validation_split(x = x_train, stratify = y_train, n_splits = 10, random_state = 2)
+
+mtry = "sqrt"
+nodesize = 1
+ntree = 100
+class = 0.1
+
+
+
+params <- list(
+  ntree    = ntree,
+  nodesize = nodesize,
+  mtry     = mtry, 
+  classwt  = c(1/class, 1/(1 - class))
+)
+
+
+# threshold = seq(0.06, 0.5, 0.02)
+threshold = 0.3
+
+min_freq = 7
+
+cv_scores = cross_val_score(x = x_train, 
+                            y = y_train, 
+                            model_type = "rf", 
+                            params = params, 
+                            cv = cv, 
+                            metric = compute_f1_score, 
+                            threshold = threshold,
+                            min_freq = min_freq)
+cv_scores$scores
+
+```
+
+*Mean Score*
+
+```{r}
+
+cv_scores$aggregated
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

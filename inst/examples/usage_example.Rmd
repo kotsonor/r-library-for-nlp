@@ -1,0 +1,213 @@
+---
+title: "Usage example"
+subtitle: "create_corpus, find_words, delete_add_words, create_dtm"
+author: "Dawid Kubkowski"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+devtools::load_all() # sometimes convenient, ignore it
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(readxl)
+library(peptideAssessment)
+library(dplyr)
+```
+
+
+# Example usage of preprocessing functions
+
+## Data
+We operate on AbstractText
+```{r, data-read}
+article_data = read_xlsx("../extdata/potential_tools.xlsx")
+head(article_data)
+
+data = article_data |>   
+  mutate(y = ifelse(Tool == TRUE, 1, 0)) |>
+  select(c(ArticleTitle, AbstractText, y))
+
+```
+
+## distribution of response variable
+
+```{r, distribution}
+
+# Create a frequency table
+tab <- table(data$y)
+
+bp <- barplot(tab, 
+              main = "Distribution of y Variable", 
+              xlab = "Categories", 
+              ylab = "Frequency", 
+              col = c("#E41A1C", "#4DAF4A"), 
+              ylim = c(0, nrow(data) + 50))
+
+
+text(bp, tab, labels = tab, pos = 3, col = "black")
+
+
+```
+
+
+## find_words with 100 or more appearances
+This function takes a text corpus and calculates the frequency of words. It then identifies and returns words with frequencies above a specified threshold.
+
+```{r, find-words}
+crp = create_corpus(article_data$AbstractText)
+words = find_words(crp, 100)
+words
+
+```
+
+## delete_words and add_words
+We want to delete or add some words from our words vector. For example "amp" is twice ("amp", "amps"), we also want to remove "can". Besides removing we can add new word "http" which is relevant in later analysis.
+
+```{r, delete-add-words}
+words_new = delete_words(words, delete = c("can", "amps"))
+print(words_new)
+words_new = add_words(words_new, add = c("http"))
+print(words_new)
+```
+
+## create_document_term_matrix
+At last we want to create Document Term Matrix from chosen words, additionally the function takes argument **pattern_words** that looks for patterns in data corpus, pattern words can be regular expressions. For example we could search for: "http" and  "\\\\bamps?\\\\b" (regex for amps and amp). The last column is sum of first two columns.
+
+```{r create-dtm}
+words = c("amp", "amps")
+pattern_words = c("http", "\\bamps?\\b")
+dtm = create_document_term_matrix(crp, words, pattern_words)
+head(dtm)
+
+```
+
+DTM matrix has the same number of rows as provided data, previously we saw 6 first observations.
+```{r, dtm-size}
+nrow(dtm) == nrow(article_data)
+```
+
+\newpage 
+
+```{r}
+corpus <- create_corpus(c("This is first example.",
+               "This is another example",
+               "This is another another example"))
+
+words = find_words(corpus, frequency = 1)
+create_document_term_matrix(corpus, words)
+
+
+
+```
+
+# Data splitting
+
+## train_test_split(X, y, train_size, test_size, stratify)
+```{r, dtm with better words, include=FALSE}
+words = c("activity", "amp", "antibacterial", "antibiotics", "biological", "features",
+                 "molecular", "tools", "available", "predict", "accuracy", "dataset",
+                 "implemented", "efficient", "freely", "called", "forest", "logistic",
+                 "github", "trained") 
+
+# words = find_words(crp, 50)
+
+pattern_words = c("http", "www")
+dtm = create_document_term_matrix(crp, words, pattern_words)
+```
+
+```{r, train_test_split}
+split = train_test_split(data, data$y, train_size = 0.8, random_state = 1)
+x_train = split$x_train; x_test = split$x_test
+y_train = split$y_train; y_test = split$y_test
+
+head(x_train)
+head(y_train)
+```
+
+```{r, train_size and full_size, echo=FALSE}
+paste0("x_train size: ", nrow(x_train), ", ", "original data size: ", nrow(article_data))
+paste("204/256 =", round(204/256, 3))
+```
+We set the `train_size` to 0.8
+
+\newpage
+
+## cross_validation_split(x, stratify, n_splits)
+
+Depending on the presence of the `stratify` argument, either classical K-fold cross-validation or stratified K-fold cross-validation is performed.
+
+```{r, cross_validation_split}
+stratify = rep(c(0,1), each = 3) # (0, 0, 0, 1, 1, 1)
+cross_validation_split(1:6, stratify, n_splits = 3, random_state = 1)
+```
+In every test set we have 2 classes from stratify
+
+## Shuffle Split
+This function repeatedly splits the dataset into training and testing subsets by randomly sampling indices. 
+
+```{r}
+shuffle_split(1:10, test_size=0.3, n_splits = 2, random_state = 1)
+```
+
+# Scoring
+
+## cross_val_score
+
+In this example, we perform cross-validation using the `cross_val_score` function to evaluate a random forest model (`model_type = "rf"`) on a dataset.  
+
+### Steps:
+
+1. **Creating Cross-Validation Splits:**  
+   - We generate 10 cross-validation splits using `cross_validation_split()`, ensuring stratification by the target variable.  
+
+2. **Defining Model Parameters:**  
+   - We specify parameters for the random forest model, including the number of trees (`ntree = 100`), minimum node size (`nodesize = 1`), and the number of features to consider at each split (`mtry = "sqrt"`).  
+   - Class weights are adjusted dynamically based on class distribution (`classwt = c(1/class, 1/(1 - class))`).  
+
+3. **Setting Evaluation Thresholds:**  
+   - Instead of using a single threshold, we specify multiple values (`threshold = c(0.2, 0.3, 0.4)`) to assess model performance at different probability cutoffs.  
+
+
+
+```{r, cross_val_score}
+
+cv = cross_validation_split(x = x_train, stratify = y_train, n_splits = 10, random_state = 2)
+
+mtry = "sqrt"
+nodesize = 1
+ntree = 100
+class = 0.1
+
+
+params <- list(
+  ntree    = ntree,
+  nodesize = nodesize,
+  mtry     = mtry, 
+  classwt  = c(1/class, 1/(1 - class))
+)
+
+
+# threshold = seq(0.06, 0.5, 0.02)
+threshold = c(0.2, 0.3, 0.4)
+
+min_freq = 7
+
+cv_scores = cross_val_score(x = x_train, 
+                            y = y_train, 
+                            model_type = "rf", 
+                            params = params, 
+                            cv = cv, 
+                            metric = compute_f1_score, 
+                            threshold = threshold,
+                            min_freq = min_freq)
+cv_scores$scores
+
+```
+
+## mean results
+```{r}
+cv_scores$aggregated
+```
+
+
+
